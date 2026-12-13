@@ -1,0 +1,4 @@
+-- SUPERSEDED FILE — DO NOT RUN THIS COPY.
+-- The maintained checkout function and admin order-status migration is now:
+-- supabase/migrations/20261213_checkout_idempotency_and_order_admin.sql
+-- Review and run the migration file instead to avoid applying duplicate instructions.
