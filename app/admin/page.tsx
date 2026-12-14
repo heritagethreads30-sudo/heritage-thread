@@ -1,7 +1,16 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { supabase, CATEGORIES } from '@/lib/supabase';
-import ProductImageProcessor from '@/components/ProductImageProcessor';
+import dynamic from 'next/dynamic';
+
+// Load the browser-based image processor only on the client.
+const ProductImageProcessor = dynamic(
+  () => import('@/components/ProductImageProcessor'),
+  {
+    ssr: false,
+    loading: () => <p className="text-xs text-white/50">Loading image tools…</p>,
+  }
+);
 
 type V = { id?: string; size: string; color: string; stock: string; sku: string };
 type I = { id?: string; image_url: string; color: string; angle: string; is_primary: boolean; sort_order: string };
