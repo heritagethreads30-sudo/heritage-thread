@@ -28,10 +28,10 @@ async function getBackgroundRemover(): Promise<Remover> {
           dtype: 'fp16',
         });
       } catch {
-        // CPU/WASM fallback for browsers without a compatible WebGPU adapter.
+        // WASM fallback for browsers without WebGPU. BEN2 publishes FP16 ONNX weights.
         model = await makePipeline('background-removal', 'onnx-community/BEN2-ONNX', {
           device: 'wasm',
-          dtype: 'fp32',
+          dtype: 'fp16',
         });
       }
       return async (images: string[]) => {
@@ -41,7 +41,7 @@ async function getBackgroundRemover(): Promise<Remover> {
           // Some devices create a WebGPU session successfully but fail during inference.
           model = await makePipeline('background-removal', 'onnx-community/BEN2-ONNX', {
             device: 'wasm',
-            dtype: 'fp32',
+            dtype: 'fp16',
           });
           return await model(images);
         }
