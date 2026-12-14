@@ -6,11 +6,11 @@
     "build": "next build"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@supabase/supabase-js": "^2.45.0",
     "next": "^14.2.0",
     "react": "^18.3.0",
-    "react-dom": "^18.3.0",
-    "@huggingface/transformers": "^3.8.1"
+    "react-dom": "^18.3.0"
   },
   "devDependencies": {
     "@types/node": "^20",
