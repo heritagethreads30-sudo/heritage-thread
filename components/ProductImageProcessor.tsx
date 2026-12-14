@@ -31,7 +31,7 @@ async function getBackgroundRemover(): Promise<Remover> {
         // CPU/WASM fallback for browsers without a compatible WebGPU adapter.
         model = await makePipeline('background-removal', 'onnx-community/BEN2-ONNX', {
           device: 'wasm',
-          dtype: 'fp16',
+          dtype: 'fp32',
         });
       }
       return async (images: string[]) => {
@@ -41,7 +41,7 @@ async function getBackgroundRemover(): Promise<Remover> {
           // Some devices create a WebGPU session successfully but fail during inference.
           model = await makePipeline('background-removal', 'onnx-community/BEN2-ONNX', {
             device: 'wasm',
-            dtype: 'fp16',
+            dtype: 'fp32',
           });
           return await model(images);
         }
@@ -127,21 +127,41 @@ async function addSilhouetteGlow(foregroundPng: Blob): Promise<Blob> {
 }
 
 async function createTransparentForeground(sourceUrl: string): Promise<Blob> {
-  const remover = await getBackgroundRemover();
-  const results = await remover([sourceUrl]);
-  const cutout = Array.isArray(results) ? results[0] : results;
-  if (!cutout || typeof cutout.toCanvas !== 'function') {
-    throw new Error('The AI model did not return a transparent cutout. Please try another image.');
-  }
+  // Process a resized copy to reduce memory pressure, especially on phones.
+  // The original selected image remains unchanged for upload.
+  const sourceImage = await loadImage(sourceUrl);
+  const maxDimension = 1280;
+  const scale = Math.min(1, maxDimension / Math.max(sourceImage.naturalWidth, sourceImage.naturalHeight));
+  const inferenceCanvas = document.createElement('canvas');
+  inferenceCanvas.width = Math.max(1, Math.round(sourceImage.naturalWidth * scale));
+  inferenceCanvas.height = Math.max(1, Math.round(sourceImage.naturalHeight * scale));
+  const inferenceContext = inferenceCanvas.getContext('2d');
+  if (!inferenceContext) throw new Error('Your browser could not prepare the image for processing.');
+  inferenceContext.fillStyle = '#ffffff';
+  inferenceContext.fillRect(0, 0, inferenceCanvas.width, inferenceCanvas.height);
+  inferenceContext.drawImage(sourceImage, 0, 0, inferenceCanvas.width, inferenceCanvas.height);
 
-  // Transformers.js background-removal returns the foreground image as an RGBA
-  // RawImage. Use that result directly; treating its red channel as a grayscale
-  // mask would corrupt the alpha of red/dark garments.
-  const cutoutCanvas = cutout.toCanvas() as HTMLCanvasElement;
-  if (!cutoutCanvas.width || !cutoutCanvas.height) {
-    throw new Error('The AI model returned an empty image. Please try another image.');
+  const inferenceBlob = await canvasBlob(inferenceCanvas);
+  const inferenceUrl = objectUrl(inferenceBlob);
+
+  try {
+    const remover = await getBackgroundRemover();
+    const results = await remover([inferenceUrl]);
+    const cutout = Array.isArray(results) ? results[0] : results;
+    if (!cutout || typeof cutout.toCanvas !== 'function') {
+      throw new Error('The AI model did not return a transparent cutout. Please try another image.');
+    }
+
+    // Transformers.js returns the foreground as an RGBA image. Keep its alpha
+    // channel intact so red and dark garments are not damaged.
+    const cutoutCanvas = cutout.toCanvas() as HTMLCanvasElement;
+    if (!cutoutCanvas.width || !cutoutCanvas.height) {
+      throw new Error('The AI model returned an empty image. Please try another image.');
+    }
+    return await canvasBlob(cutoutCanvas);
+  } finally {
+    URL.revokeObjectURL(inferenceUrl);
   }
-  return await canvasBlob(cutoutCanvas);
 }
 
 export default function ProductImageProcessor({ value, onChange, bucket = process.env.NEXT_PUBLIC_SUPABASE_PRODUCT_IMAGES_BUCKET || 'product-images' }: Props) {
@@ -275,7 +295,7 @@ export default function ProductImageProcessor({ value, onChange, bucket = proces
       <input type="file" accept="image/png,image/jpeg,image/webp,image/avif" disabled={processing}
         className="block w-full text-xs text-white/70 file:mr-3 file:border-0 file:bg-white file:px-3 file:py-2 file:text-black"
         onChange={e => { const file = e.target.files?.[0]; if (file) setSource(file); e.currentTarget.value = ''; }} />
-      <p className="text-[11px] text-white/40">Maximum 10 MB per image. Use “Add an image” below to add more product photos. AI processing runs in this browser; the first use downloads the model (about 219 MB), which is cached for later use.</p>
+      <p className="text-[11px] text-white/40">Maximum 10 MB per image. Use “Add an image” below to add more product photos. AI processing runs in this browser. Large photos are resized to a maximum 1280px for processing to reduce memory use; your original upload remains unchanged. The first use downloads the model (about 219 MB), which is cached for later use.</p>
 
       {!sourcePreview && value && <div className="border border-white/10 p-2">
         <p className="text-[11px] tracking-widest text-white/60 mb-2">CURRENTLY SAVED IMAGE</p>
