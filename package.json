@@ -1,5 +1,6 @@
 {
   "dependencies": {
-    "@huggingface/transformers": "^3.8.1"
+    "@huggingface/transformers": "^3.8.1",
+    "next": "^14.2.0"
   }
 }
