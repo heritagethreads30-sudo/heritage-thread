@@ -27,11 +27,14 @@ const nul = (s: string) => (s.trim() === '' ? null : s.trim());
 
 export default function Admin() {
   const [state, setState] = useState<'loading' | 'out' | 'denied' | 'in'>('loading');
-  const [email, setEmail] = useState(''); const [pw, setPw] = useState('');
   const [list, setList] = useState<{ id: string; name: string; release_status: string }[]>([]);
   const [ed, setEd] = useState<P | null>(null);
   const [msg, setMsg] = useState('');
   const [wa, setWa] = useState('');
+  const [section, setSection] = useState<'overview' | 'products' | 'users' | 'blocked'>('overview');
+  const [users, setUsers] = useState<any[]>([]);
+  const [userSearch, setUserSearch] = useState('');
+  const [stats, setStats] = useState({ products: 0, users: 0, orders: 0, pending: 0, stock: 0 });
 
   const check = async () => {
     const { data } = await supabase.auth.getSession();
@@ -43,16 +46,14 @@ export default function Admin() {
   const refresh = async () => {
     const { data } = await supabase.from('products').select('id,name,release_status').order('created_at');
     setList(data ?? []);
+    const [uc, oc, pc, vc] = await Promise.all([supabase.rpc('admin_list_users'), supabase.from('orders').select('id,status', { count: 'exact' }), supabase.from('products').select('id', { count: 'exact', head: true }), supabase.from('product_variants').select('stock_quantity')]);
+    if (!uc.error) setUsers(uc.data ?? []);
+    setStats({ products: pc.count ?? (data?.length ?? 0), users: uc.data?.length ?? 0, orders: oc.count ?? 0, pending: (oc.data ?? []).filter((o: any) => o.status === 'pending').length, stock: (vc.data ?? []).reduce((n: number, v: any) => n + Number(v.stock_quantity || 0), 0) });
     const s = await supabase.from('site_settings').select('value').eq('key', 'whatsapp_number').maybeSingle();
     setWa(s.data?.value ?? '');
   };
   useEffect(() => { check(); }, []);
 
-  const login = async () => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password: pw });
-    if (error) setMsg(error.message); else { setMsg(''); check(); }
-  };
-  const google = () => supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: window.location.origin + '/admin' } });
   const logout = async () => { await supabase.auth.signOut(); setEd(null); setState('out'); };
 
   const open = async (id: string) => {
@@ -116,6 +117,11 @@ export default function Admin() {
     setMsg(r.error ? `Could not delete: ${r.error.message}. Set it to Hidden instead.` : 'Deleted.');
     refresh();
   };
+  const toggleBlock = async (userId: string, blocked: boolean) => {
+    const { error } = await supabase.rpc('admin_set_user_blocked', { p_user_id: userId, p_blocked: !blocked });
+    setMsg(error ? `Could not update account: ${error.message}` : (blocked ? 'Account unblocked.' : 'Account blocked.'));
+    refresh();
+  };
   const saveWa = async () => {
     const digits = wa.replace(/\D/g, '');
     const r = await supabase.from('site_settings').upsert({ key: 'whatsapp_number', value: digits });
@@ -124,25 +130,37 @@ export default function Admin() {
 
   if (state === 'loading') return <p className="p-8 text-white/50">Loading…</p>;
   if (state !== 'in') return (
-    <div className="max-w-sm mx-auto p-8">
-      <h1 className="font-display tracking-widest mb-4">Admin login</h1>
-      {state === 'denied' && <p className="text-sm text-white/70 mb-3">This account is not an administrator. <button className="underline" onClick={logout}>Log out</button></p>}
-      <button onClick={google} className="w-full border border-white/40 px-5 py-2 text-sm">Continue with Google</button>
-      <label className={lbl} htmlFor="e">Email</label><input id="e" className={inp} value={email} onChange={e => setEmail(e.target.value)} />
-      <label className={lbl} htmlFor="p">Password</label><input id="p" type="password" className={inp} value={pw} onChange={e => setPw(e.target.value)} />
-      <button onClick={login} className="mt-4 bg-white text-black px-5 py-2 text-sm">Log in</button>
-      {msg && <p className="mt-3 text-sm text-white/70">{msg}</p>}
+    <div className="min-h-[70vh] flex items-center justify-center p-8">
+      <div className="max-w-md rounded-2xl border border-teal-300/15 bg-[#081313] p-8 text-center">
+        <p className="text-xs tracking-[.3em] text-teal-300">HERITAGE THREAD</p>
+        <h1 className="mt-4 text-2xl font-semibold">Administrator access</h1>
+        {state === 'denied' ? <><p className="mt-3 text-sm text-white/60">This account does not have administrator permissions.</p><button className="mt-5 underline" onClick={logout}>Log out</button></> : <><p className="mt-3 text-sm text-white/60">Sign in with your administrator account to continue.</p><a href="/login?next=/admin" className="mt-6 inline-block rounded-lg bg-teal-300 px-5 py-3 text-sm font-semibold text-black">Go to admin sign in</a></>}
+      </div>
     </div>);
 
   return (
-    <div className="max-w-3xl mx-auto p-6">
-      <div className="flex justify-between items-center">
-        <h1 className="font-display tracking-widest">Products</h1>
-        <div className="flex gap-3"><button className="bg-white text-black px-4 py-2 text-sm" onClick={() => { setEd(blankP()); setMsg(''); }}>Add product</button>
-          <a href="/admin/orders" className="text-sm underline self-center">Orders</a><button className="text-sm underline" onClick={logout}>Log out</button></div>
-      </div>
-      {msg && <p className="mt-3 text-sm text-white/70" role="status">{msg}</p>}
-      {!ed && <>
+    <div className="min-h-screen bg-[#050b0b] text-white md:flex">
+      <aside className="w-full border-b border-white/10 bg-[#081313] p-5 md:min-h-screen md:w-64 md:border-b-0 md:border-r">
+        <a href="/" className="text-xs tracking-[.3em] text-teal-300">HERITAGE THREAD</a>
+        <p className="mt-2 text-xs text-white/40">ADMIN CONTROL ROOM</p>
+        <nav className="mt-8 grid grid-cols-2 gap-2 md:grid-cols-1">
+          {([['overview','Dashboard'],['products','Products'],['users','Registered Users'],['blocked','Blocked Users']] as const).map(([key,label]) => <button key={key} onClick={() => { setSection(key); setEd(null); setMsg(''); }} className={`rounded-lg px-4 py-3 text-left text-sm ${section===key?'bg-teal-300 text-[#041111]':'text-white/65 hover:bg-white/5'}`}>{label}</button>)}
+          <a href="/admin/orders" className="rounded-lg px-4 py-3 text-sm text-white/65 hover:bg-white/5">Orders</a>
+          <a href="/" target="_blank" rel="noreferrer" className="rounded-lg px-4 py-3 text-sm text-white/65 hover:bg-white/5">View Store ↗</a>
+          <button onClick={logout} className="rounded-lg px-4 py-3 text-left text-sm text-white/65 hover:bg-white/5">Log out</button>
+        </nav>
+      </aside>
+      <main className="min-w-0 flex-1 p-5 sm:p-8">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs tracking-[.25em] text-teal-300">HERITAGE / ADMIN</p><h1 className="mt-2 text-2xl font-semibold">{section==='overview'?'Dashboard':section==='products'?'Products':section==='users'?'Registered Users':'Blocked Users'}</h1></div><span className="rounded-full border border-teal-300/20 px-3 py-1 text-xs text-teal-200">Administrator</span></div>
+      {msg && <p className="mb-5 rounded-lg border border-teal-300/20 bg-teal-300/5 p-3 text-sm text-teal-100" role="status">{msg}</p>}
+      {section === 'overview' && <>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[['Products',stats.products],['Registered users',stats.users],['Orders',stats.orders],['Pending orders',stats.pending],['Units in stock',stats.stock]].map(([label,value])=><div key={label} className="rounded-xl border border-white/10 bg-[#0b1717] p-5"><p className="text-xs text-white/45">{label}</p><p className="mt-3 text-3xl font-semibold">{value}</p></div>)}</div>
+        <div className="mt-8 rounded-xl border border-white/10 bg-[#0b1717] p-5"><h2 className="font-medium">Quick actions</h2><div className="mt-4 flex flex-wrap gap-3"><button onClick={()=>setSection('products')} className="rounded-lg bg-teal-300 px-4 py-2 text-sm font-semibold text-black">Manage products</button><button onClick={()=>setSection('users')} className="rounded-lg border border-white/15 px-4 py-2 text-sm">View customers</button><a href="/admin/orders" className="rounded-lg border border-white/15 px-4 py-2 text-sm">Manage orders</a><a href="/" target="_blank" rel="noreferrer" className="rounded-lg border border-white/15 px-4 py-2 text-sm">View store ↗</a></div></div>
+      </>}
+      {(section === 'users' || section === 'blocked') && <div className="rounded-xl border border-white/10 bg-[#0b1717] p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-medium">{section==='users'?'All registered customers':'Blocked customers'}</h2><input value={userSearch} onChange={e=>setUserSearch(e.target.value)} placeholder="Search name or email" className="rounded-lg border border-white/15 bg-black px-3 py-2 text-sm" /></div><div className="mt-5 overflow-x-auto"><table className="w-full min-w-[620px] text-left text-sm"><thead className="text-xs text-white/40"><tr><th className="py-3">Customer</th><th>Email</th><th>Joined</th><th>Status</th><th>Action</th></tr></thead><tbody>{users.filter(u=>(section==='blocked'?u.is_blocked:!u.is_blocked) && `${u.full_name||''} ${u.email||''}`.toLowerCase().includes(userSearch.toLowerCase())).map(u=><tr key={u.id} className="border-t border-white/10"><td className="py-3">{u.full_name||'Customer'}</td><td>{u.email}</td><td>{u.created_at?new Date(u.created_at).toLocaleDateString('en-NG'):'—'}</td><td><span className={u.is_blocked?'text-red-300':'text-teal-300'}>{u.is_blocked?'Blocked':'Active'}</span></td><td><button onClick={()=>toggleBlock(u.id,!!u.is_blocked)} className="underline">{u.is_blocked?'Unblock':'Block'}</button></td></tr>)}</tbody></table>{users.length===0&&<p className="py-6 text-sm text-white/45">No users returned. Apply the admin SQL migration if you have not already.</p>}</div></div>}
+      {section === 'products' && <>
+        {!ed && <div className="mb-4 flex justify-end"><button className="rounded-lg bg-teal-300 px-4 py-2 text-sm font-semibold text-black" onClick={() => { setEd(blankP()); setMsg(''); }}>Add product</button></div>}
+        {!ed && <>
         <ul className="mt-4 divide-y divide-white/10">
           {list.length === 0 && <li className="py-3 text-sm text-white/50">No products yet. Choose Add product.</li>}
           {list.map(p => <li key={p.id} className="flex justify-between py-3 text-sm">
@@ -203,5 +221,7 @@ export default function Admin() {
         <div className="mt-8 flex gap-3"><button className="bg-white text-black px-5 py-2 text-sm" onClick={save}>Save product</button>
           <button className="border border-white/40 px-5 py-2 text-sm" onClick={() => setEd(null)}>Cancel</button></div>
       </div>}
+      </>}
+      </main>
     </div>);
 }

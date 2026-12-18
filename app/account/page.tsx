@@ -19,6 +19,10 @@ export default function Account() {
     (async () => {
       const { data } = await supabase.auth.getSession();
       if (!data.session) return setState('out');
+      const { data: admin } = await supabase.rpc('is_admin');
+      if (admin) { window.location.replace('/admin'); return; }
+      const { data: blocked } = await supabase.rpc('is_blocked');
+      if (blocked) { await supabase.auth.signOut(); setMsg('This account is restricted. Please contact Heritage Thread for assistance.'); setState('out'); return; }
       const uid = data.session.user.id;
       setEmail(data.session.user.email ?? ''); setState('in');
       const { data: pr } = await supabase.from('profiles').select('full_name,phone').eq('id', uid).maybeSingle();
@@ -37,7 +41,7 @@ export default function Account() {
   const logout = async () => { await supabase.auth.signOut(); window.location.href = '/'; };
 
   if (state === 'loading') return <p className="p-8 text-white/50">Loading…</p>;
-  if (state === 'out') return <p className="p-8 text-white/70">Please <Link href="/login?next=/account" className="underline">log in</Link> to see your account.</p>;
+  if (state === 'out') return <p className="p-8 text-white/70">{msg || <>Please <Link href="/login?next=/account" className="underline">log in</Link> to see your account.</>}</p>;
   return (
     <div className="max-w-2xl mx-auto px-5 py-10">
       <div className="flex justify-between items-center"><h1 className="font-display text-2xl tracking-widest">My account</h1>

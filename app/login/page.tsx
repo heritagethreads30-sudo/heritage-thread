@@ -1,11 +1,11 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 
-const inp = 'w-full bg-black border border-white/25 px-3 py-2 text-sm';
-const lbl = 'block text-xs text-white/60 mt-3 mb-1';
+const inp = 'w-full rounded-lg bg-[#071010] border border-teal-100/15 px-4 py-3 text-sm outline-none focus:border-teal-300/70';
+const lbl = 'block text-xs text-white/65 mt-4 mb-2';
 
 function Login() {
   const next = useSearchParams().get('next') || '/account';
@@ -18,6 +18,17 @@ function Login() {
   const [msg, setMsg] = useState('');
   const [showCreateAccount, setShowCreateAccount] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const { data } = await supabase.auth.getSession();
+      if (!active || !data.session) return;
+      const { data: admin } = await supabase.rpc('is_admin');
+      if (active && admin) window.location.replace('/admin');
+    })();
+    return () => { active = false; };
+  }, []);
 
   const switchMode = (nextMode: 'login' | 'register') => {
     setMode(nextMode);
@@ -89,7 +100,8 @@ function Login() {
           return;
         }
 
-        window.location.href = safeNext;
+        const { data: adminCheck } = await supabase.rpc('is_admin');
+        window.location.href = adminCheck ? '/admin' : safeNext;
       }
     } catch {
       setMsg('Something went wrong. Please check your connection and try again.');
@@ -105,7 +117,7 @@ function Login() {
 
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: window.location.origin + safeNext },
+      options: { redirectTo: window.location.origin + (safeNext === '/account' ? '/login?next=/account' : safeNext) },
     });
 
     if (error) {
@@ -136,16 +148,21 @@ function Login() {
   };
 
   return (
-    <div className="max-w-sm mx-auto px-5 py-12">
-      <h1 className="font-display text-2xl tracking-widest mb-6">
-        {mode === 'login' ? 'Log in' : 'Create account'}
-      </h1>
+    <div className="min-h-[78vh] flex items-center justify-center px-4 py-12">
+      <div className="relative w-full max-w-5xl overflow-hidden rounded-2xl border border-teal-300/15 bg-[#071313] shadow-[0_30px_100px_rgba(0,0,0,.55)]">
+        <div className="absolute -left-24 top-1/3 h-72 w-72 rounded-full bg-teal-500/20 blur-[100px] pointer-events-none" />
+        <div className="grid md:grid-cols-2 relative">
+          <section className="p-7 sm:p-10 md:p-14">
+            <p className="text-xs tracking-[.35em] text-teal-300 mb-10">HERITAGE THREAD</p>
+            <p className="text-sm text-teal-300 mb-2">WELCOME BACK</p>
+            <h1 className="font-display text-3xl sm:text-4xl tracking-tight mb-2">{mode === 'login' ? 'Sign in' : 'Create account'}</h1>
+            <p className="text-sm text-white/50 mb-7">{mode === 'login' ? 'Enter your details to continue.' : 'Join the Heritage Thread community.'}</p>
 
       <button
         type="button"
         onClick={google}
         disabled={busy}
-        className="w-full border border-white/40 px-5 py-2 text-sm disabled:opacity-50"
+        className="w-full rounded-lg border border-teal-100/20 px-5 py-3 text-sm hover:bg-white/5 disabled:opacity-50"
       >
         Continue with Google
       </button>
@@ -191,7 +208,7 @@ function Login() {
         <button
           type="submit"
           disabled={busy}
-          className="mt-5 w-full bg-white text-black px-5 py-3 font-display text-xs tracking-widest disabled:opacity-50"
+          className="mt-5 w-full rounded-lg bg-teal-400 text-[#041111] px-5 py-3 font-semibold text-xs tracking-[.2em] hover:bg-teal-300 disabled:opacity-50"
         >
           {busy ? 'PLEASE WAIT…' : mode === 'login' ? 'Log in' : 'Register'}
         </button>
@@ -225,6 +242,18 @@ function Login() {
             Forgot password?
           </button>
         )}
+      </div>
+          </section>
+          <aside className="hidden md:flex flex-col justify-between border-l border-teal-100/10 bg-gradient-to-br from-[#0b2927] via-[#071819] to-[#071010] p-10">
+            <div><p className="text-xs tracking-[.3em] text-teal-300">THE CONTROL ROOM</p><h2 className="mt-3 text-3xl font-light">Manage the <span className="text-teal-300">details.</span></h2><p className="mt-3 max-w-xs text-sm leading-6 text-white/50">Products, orders and the people who make Heritage Thread.</p></div>
+            <div className="rounded-xl border border-teal-100/10 bg-black/30 p-5 shadow-2xl">
+              <div className="flex items-center justify-between"><span className="text-xs tracking-widest text-white/60">HERITAGE / ADMIN</span><span className="h-2 w-2 rounded-full bg-teal-300" /></div>
+              <div className="mt-6 grid grid-cols-2 gap-3"><div className="rounded-lg bg-white/5 p-4"><p className="text-[10px] text-white/40">PRODUCTS</p><p className="mt-2 text-2xl">01</p></div><div className="rounded-lg bg-white/5 p-4"><p className="text-[10px] text-white/40">ORDERS</p><p className="mt-2 text-2xl">02</p></div></div>
+              <div className="mt-3 rounded-lg bg-white/5 p-4"><div className="flex items-center justify-between text-xs text-white/50"><span>STORE STATUS</span><span className="text-teal-300">CONNECTED</span></div><div className="mt-4 h-1.5 rounded-full bg-white/10"><div className="h-full w-4/5 rounded-full bg-teal-300" /></div></div>
+            </div>
+            <p className="text-xs text-white/30">CRAFTED WITH INTENTION · HERITAGE THREAD</p>
+          </aside>
+        </div>
       </div>
     </div>
   );
